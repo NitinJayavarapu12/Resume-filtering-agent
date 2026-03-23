@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import re
 import tempfile
 import uuid
 from typing import Dict, Any
@@ -9,7 +10,7 @@ from fastapi import FastAPI, File, UploadFile, Form, HTTPException, BackgroundTa
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, FileResponse
 
-from services.jd_parser import parse_jd
+from services.jd_parser import parse_jd_from_bytes
 from services.resume_parser import get_pdf_files, parse_single_resume
 from services.keyword_matcher import keyword_match
 from services.claude_reranker import claude_rerank
@@ -53,26 +54,32 @@ async def screen_resumes(
     background_tasks: BackgroundTasks,
     jd_file: UploadFile = File(...),
     resume_folder: str = Form(...),
-    min_score: float = Form(...),
+    top_n: int = Form(...),
 ):
-    """Start a screening job. Returns a job_id for tracking progress."""
     job_id = str(uuid.uuid4())
     jobs[job_id] = init_job()
 
-    # Save JD to temp file
-    content = await jd_file.read()
-    ext = os.path.splitext(jd_file.filename)[1]
-    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=ext)
-    tmp.write(content)
-    tmp.close()
+    # Read file bytes directly — no temp file
+    file_bytes = await jd_file.read()
+    filename = jd_file.filename
+
+    # Parse JD immediately from bytes
+    try:
+        from services.jd_parser import parse_jd_from_bytes
+        jd_text = parse_jd_from_bytes(file_bytes, filename)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Could not parse JD: {str(e)}")
+
+    if not jd_text.strip():
+        raise HTTPException(status_code=400, detail="JD file appears to be empty or unreadable.")
 
     background_tasks.add_task(
         run_screening,
         job_id=job_id,
-        jd_path=tmp.name,
-        jd_filename=jd_file.filename,
+        jd_text=jd_text,
+        jd_filename=filename,
         resume_folder=resume_folder.strip(),
-        min_score=float(min_score),
+        top_n=int(top_n),
     )
 
     return {"job_id": job_id}
@@ -132,25 +139,58 @@ async def download_excel(job_id: str):
     )
 
 
+# ── Filename-based deduplication ─────────────────────────────────────────────
+
+def extract_candidate_key(filename: str) -> str:
+    """Normalize a resume filename to a two-token candidate identity key.
+
+    Examples:
+      TusharZirmire_Resume.pdf   → 'tusharzirmire'
+      Tushar_Zirmire_Updated.pdf → 'tusharzirmire'
+      Tushar Zirmire CV.pdf      → 'tusharzirmire'
+      TusharZirmire2024.pdf      → 'tusharzirmire'
+    """
+    name = os.path.splitext(filename)[0]
+    parts = re.split(r'[_\-\s\.]+', name)
+    tokens = []
+    for part in parts:
+        camel = re.sub(r'([a-z])([A-Z])', r'\1 \2', part).split()
+        tokens.extend(camel if camel else [part])
+    key_tokens = [t.lower() for t in tokens if len(t) >= 2][:2]
+    return ''.join(key_tokens)
+
+
+def deduplicate_by_candidate(scored: list) -> list:
+    """Keep only the highest-scoring resume per candidate.
+
+    Input must already be sorted by keyword_score descending —
+    the first occurrence of each candidate key wins.
+    """
+    seen = {}
+    for resume in scored:
+        key = extract_candidate_key(resume["filename"])
+        if key not in seen:
+            seen[key] = resume
+    return list(seen.values())
+
+
 # ── Background task ───────────────────────────────────────────────────────────
 
 async def run_screening(
     job_id: str,
-    jd_path: str,
+    jd_text: str,
     jd_filename: str,
     resume_folder: str,
-    min_score: float,
+    top_n: int,
 ):
     try:
         job = jobs[job_id]
 
-        # Step 1: Parse JD
+        # Step 1: JD already parsed — skip parsing step
         job["status"] = "running"
-        job["phase"] = "Parsing job description..."
-        jd_text = parse_jd(jd_path)
+        job["phase"] = "Scanning resume folder..."
 
         # Step 2: Get list of PDF files
-        job["phase"] = "Scanning resume folder..."
         from services.resume_parser import get_pdf_files, parse_single_resume
         pdf_files = get_pdf_files(resume_folder)
         total = len(pdf_files)
@@ -161,7 +201,7 @@ async def run_screening(
             job["error"] = "No PDF resumes found in the specified folder."
             return
 
-        # Step 3: Parse + keyword match each resume one by one (with live progress)
+        # Step 3: Parse + keyword match each resume one by one
         job["phase"] = "Phase 1: Reading and scoring resumes..."
         scored = []
         loop = asyncio.get_event_loop()
@@ -171,56 +211,50 @@ async def run_screening(
             job["current_file"] = filename
 
             file_path = os.path.join(resume_folder, filename)
-
-            # Run OCR/parsing in thread so it doesn't block SSE updates
             resume = await loop.run_in_executor(
                 None, parse_single_resume, file_path, filename
             )
 
             if resume:
                 resume["keyword_score"] = keyword_match(jd_text, resume["text"])
-                print(f"[SCORED] {filename}: {resume['keyword_score']}%")
                 scored.append(resume)
 
-            await asyncio.sleep(0)  # yield to event loop for SSE
+            await asyncio.sleep(0)
 
-        # Filter by threshold
-        passing = [r for r in scored if r["keyword_score"] >= min_score]
-        passing.sort(key=lambda x: x["keyword_score"], reverse=True)
+        # Step 4: Pick top N by keyword score, one resume per candidate
+        # Send top_n + 10 to LlamaParse as a buffer so post-dedup losses
+        # (by email/name) don't reduce the final count below top_n.
+        scored.sort(key=lambda x: x["keyword_score"], reverse=True)
+        scored = deduplicate_by_candidate(scored)
+        top_resumes = scored[:top_n + 10]
 
-        if not passing:
+        if not top_resumes:
             job["status"] = "complete"
-            job["phase"] = f"Done — no resumes met the {min_score}% threshold."
+            job["phase"] = "Done — no resumes could be parsed."
             job["results"] = []
             return
 
-        # Step 4: Claude re-ranking
-        job["phase"] = f"Phase 2: Claude is re-ranking {len(passing)} resumes..."
-        results = await claude_rerank(jd_text, passing)
+        # Step 5: Groq extracts structured info from top N
+        job["phase"] = f"Phase 2: Extracting details from top {len(top_resumes)} resumes..."
+        results = await claude_rerank(jd_text, top_resumes, top_n=top_n)
 
-        # Step 5: Copy filtered resumes
-        job["phase"] = "Saving filtered resumes..."
+        # Step 6: Copy filtered resumes to subfolder
+        job["phase"] = "Saving top resumes..."
         filtered_folder = copy_filtered_resumes(
             resume_folder, [r["filename"] for r in results]
         )
         job["filtered_folder"] = filtered_folder
 
-        # Step 6: Generate Excel
+        # Step 7: Generate Excel
         job["phase"] = "Generating Excel report..."
         excel_path = export_to_excel(results, jd_filename)
 
         job["results"] = results
         job["excel_path"] = excel_path
         job["status"] = "complete"
-        job["phase"] = f"Done! {len(results)} candidates found."
+        job["phase"] = f"Done! Top {len(results)} candidates found."
 
     except Exception as e:
         jobs[job_id]["status"] = "error"
         jobs[job_id]["error"] = str(e)
         jobs[job_id]["phase"] = "Error occurred."
-
-    finally:
-        try:
-            os.unlink(jd_path)
-        except Exception:
-            pass

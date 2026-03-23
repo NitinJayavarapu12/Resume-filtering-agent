@@ -5,13 +5,11 @@ from typing import List, Optional, Any, Dict
 class CandidateResult(BaseModel):
     filename: str
     name: str
-    phone: str
-    matched_skills: List[str]
-    work_experience: str
+    primary_skills: List[str]
+    most_recent_company: str
     score: float
     tier: str
     reasoning: str
-    keyword_score: Optional[float] = None
 
 
 class JobStatus(BaseModel):

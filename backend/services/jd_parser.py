@@ -1,15 +1,16 @@
 import os
+import io
 import pdfplumber
 from docx import Document
 
 
-def parse_jd(file_path: str) -> str:
-    """Extract text from a job description file (PDF or DOCX)."""
-    ext = os.path.splitext(file_path)[1].lower()
+def parse_jd_from_bytes(file_bytes: bytes, filename: str) -> str:
+    """Extract text directly from file bytes — no temp file needed."""
+    ext = os.path.splitext(filename)[1].lower()
 
     if ext == ".pdf":
         text = ""
-        with pdfplumber.open(file_path) as pdf:
+        with pdfplumber.open(io.BytesIO(file_bytes)) as pdf:
             for page in pdf.pages:
                 page_text = page.extract_text()
                 if page_text:
@@ -17,9 +18,18 @@ def parse_jd(file_path: str) -> str:
         return text.strip()
 
     elif ext in (".docx", ".doc"):
-        doc = Document(file_path)
+        doc = Document(io.BytesIO(file_bytes))
         paragraphs = [para.text for para in doc.paragraphs if para.text.strip()]
-        return "\n".join(paragraphs)
+        text = "\n".join(paragraphs)
+
+        # Also check tables in case JD content is inside a table
+        if not text.strip():
+            for table in doc.tables:
+                for row in table.rows:
+                    for cell in row.cells:
+                        if cell.text.strip():
+                            text += cell.text + "\n"
+        return text.strip()
 
     else:
-        raise ValueError(f"Unsupported JD file format: {ext}. Please upload PDF or DOCX.")
+        raise ValueError(f"Unsupported file format: {ext}. Please upload PDF or DOCX.")

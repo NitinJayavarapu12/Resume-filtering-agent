@@ -79,28 +79,33 @@ export default function ResultsPanel({ results, jobId, filteredFolder, isEmpty }
                   {/* Skills */}
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap gap-1 max-w-[220px]">
-                      {result.matched_skills?.length > 0 ? (
-                        result.matched_skills.slice(0, 6).map((skill) => (
-                          <span
-                            key={skill}
-                            className="text-xs px-2 py-0.5 rounded-md bg-blue-light text-blue font-medium border border-blue-mid/50"
-                          >
-                            {skill}
-                          </span>
-                        ))
-                      ) : (
-                        <span className="text-muted text-xs">—</span>
-                      )}
-                      {result.matched_skills?.length > 6 && (
-                        <span className="text-xs text-muted px-1">+{result.matched_skills.length - 6}</span>
-                      )}
+                      {(() => {
+                        const skills = [...(result.primary_skills || []), ...(result.secondary_skills || [])];
+                        return skills.length > 0 ? (
+                          <>
+                            {skills.slice(0, 6).map((skill) => (
+                              <span
+                                key={skill}
+                                className="text-xs px-2 py-0.5 rounded-md bg-blue-light text-blue font-medium border border-blue-mid/50"
+                              >
+                                {skill}
+                              </span>
+                            ))}
+                            {skills.length > 6 && (
+                              <span className="text-xs text-muted px-1">+{skills.length - 6}</span>
+                            )}
+                          </>
+                        ) : (
+                          <span className="text-muted text-xs">—</span>
+                        );
+                      })()}
                     </div>
                   </td>
 
                   {/* Work Experience */}
                   <td className="px-4 py-3 max-w-[260px]">
                     <p className="text-ink/80 text-xs leading-relaxed line-clamp-3">
-                      {result.work_experience || "—"}
+                      {result.latest_employment || "—"}
                     </p>
                   </td>
                 </tr>

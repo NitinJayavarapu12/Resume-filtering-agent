@@ -1,9 +1,9 @@
-export default function ConfigInputs({ folderPath, onFolderChange, minScore, onScoreChange }) {
+export default function ConfigInputs({ folderPath, onFolderChange, topN, onTopNChange }) {
   return (
     <div className="space-y-5">
-      {/* Folder path */}
+      {/* Resume folder path */}
       <div>
-        <label className="block text-xs font-semibold uppercase tracking-widest text-muted mb-2">
+        <label className="block text-xs font-medium uppercase tracking-widest text-muted mb-2">
           Resume Folder Path
         </label>
         <div className="relative">
@@ -18,47 +18,60 @@ export default function ConfigInputs({ folderPath, onFolderChange, minScore, onS
             value={folderPath}
             onChange={(e) => onFolderChange(e.target.value)}
             placeholder="/Users/you/resumes"
-            className="w-full pl-9 pr-4 py-2.5 rounded-lg bg-white border border-border
-              text-ink placeholder-muted text-sm
-              focus:border-blue focus:ring-2 focus:ring-blue/20 transition-all duration-150"
+            className="w-full pl-9 pr-4 py-2.5 rounded-lg bg-card border border-border
+  text-cream placeholder-muted text-sm
+  focus:outline-none focus:bg-card focus:border-teal/60 focus:ring-1 focus:ring-teal/30
+  transition-all duration-150 [color-scheme:dark]"
+style={{ color: '#F0EDE8', backgroundColor: '#1A2236' }}
           />
         </div>
         <p className="text-muted text-xs mt-1.5">
-          Filtered resumes → saved to <span className="text-blue font-medium">/filtered</span> subfolder
+          Top resumes will be saved to <span className="text-teal/80">/filtered</span> inside this folder
         </p>
       </div>
 
-      {/* Score threshold */}
+      {/* Top N input */}
       <div>
-        <div className="flex justify-between items-center mb-2">
-          <label className="text-xs font-semibold uppercase tracking-widest text-muted">
-            Minimum Match Score
-          </label>
-          <span className="text-blue font-bold text-base font-display">{minScore}%</span>
+        <label className="block text-xs font-medium uppercase tracking-widest text-muted mb-2">
+          Number of Top Candidates
+        </label>
+        <div className="relative">
+          <div className="absolute inset-y-0 left-3 flex items-center pointer-events-none">
+            <svg className="w-4 h-4 text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
+                d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+          </div>
+          <input
+            type="number"
+            min={1}
+            max={500}
+            value={topN}
+            onChange={(e) => onTopNChange(Number(e.target.value))}
+            className="w-full pl-9 pr-4 py-2.5 rounded-lg bg-card border border-border
+  text-cream placeholder-muted text-sm
+  focus:outline-none focus:border-teal/60 focus:ring-1 focus:ring-teal/30
+  transition-all duration-150 [color-scheme:dark]"
+style={{ color: '#F0EDE8' }}
+          />
         </div>
+        <p className="text-muted text-xs mt-1.5">
+          Top candidates selected by keyword match score
+        </p>
 
-        <input
-          type="range"
-          min={10} max={95} step={5}
-          value={minScore}
-          onChange={(e) => onScoreChange(Number(e.target.value))}
-          className="w-full"
-          style={{
-            background: `linear-gradient(to right, #2563EB 0%, #2563EB ${((minScore - 10) / 85) * 100}%, #DDD9D2 ${((minScore - 10) / 85) * 100}%, #DDD9D2 100%)`,
-          }}
-        />
-
-        <div className="flex justify-between mt-2">
-          {[{ val: 30, label: "Broad" }, { val: 60, label: "Balanced" }, { val: 80, label: "Strict" }].map(({ val, label }) => (
+        {/* Quick select buttons */}
+        <div className="flex gap-2 mt-2">
+          {[10, 25, 50, 100].map((val) => (
             <button
               key={val}
-              onClick={() => onScoreChange(val)}
+              onClick={() => onTopNChange(val)}
               className={`text-xs px-2.5 py-1 rounded-md border transition-all duration-150
-                ${minScore === val
-                  ? "bg-blue text-white border-blue"
-                  : "text-muted border-border hover:border-blue/40 hover:text-blue bg-white"}`}
+                ${topN === val
+                  ? "text-teal border-teal/50 bg-teal/10"
+                  : "text-muted border-border hover:border-muted"
+                }`}
             >
-              {label} ({val}%)
+              Top {val}
             </button>
           ))}
         </div>

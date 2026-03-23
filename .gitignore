@@ -19,3 +19,20 @@ frontend/node_modules/
 # Temp files
 *.tmp
 *.log
+
+# Resume cache folders (auto-generated, no need to track)
+**/.ocr_cache/
+**/.llama_cache/
+
+# Filtered resume output folders
+**/filtered/
+
+# Resume/document folders (actual candidate files — never commit)
+Teamcenter Developer/
+
+# Temp Word lock files
+~$*
+
+# JD files (local only)
+JD*.docx
+JD*.pdf

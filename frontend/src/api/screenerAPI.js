@@ -9,11 +9,11 @@ const BASE = "/api";
  * @param {number} minScore - Minimum match threshold (0–100)
  * @returns {Promise<{job_id: string}>}
  */
-export async function startScreening(jdFile, resumeFolder, minScore) {
+export async function startScreening(jdFile, resumeFolder, topN) {
   const form = new FormData();
   form.append("jd_file", jdFile);
   form.append("resume_folder", resumeFolder);
-  form.append("min_score", minScore);
+  form.append("top_n", topN);
 
   const res = await axios.post(`${BASE}/screen`, form, {
     headers: { "Content-Type": "multipart/form-data" },

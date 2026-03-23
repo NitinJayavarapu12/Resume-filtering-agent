@@ -13,7 +13,7 @@ const ERROR = "error";
 export default function App() {
   const [jdFile, setJdFile] = useState(null);
   const [folderPath, setFolderPath] = useState("");
-  const [minScore, setMinScore] = useState(60);
+  const [topN, setTopN] = useState(50);
 
   const [appStatus, setAppStatus] = useState(IDLE);
   const [jobId, setJobId] = useState(null);
@@ -36,7 +36,7 @@ export default function App() {
     esRef.current?.close();
 
     try {
-      const { job_id } = await startScreening(jdFile, folderPath, minScore);
+      const { job_id } = await startScreening(jdFile, folderPath, topN);
       setJobId(job_id);
 
       const es = subscribeToProgress(job_id, (data) => {
@@ -107,8 +107,8 @@ export default function App() {
               <ConfigInputs
                 folderPath={folderPath}
                 onFolderChange={setFolderPath}
-                minScore={minScore}
-                onScoreChange={setMinScore}
+                topN={topN}
+                onTopNChange={setTopN}
               />
 
               {/* Run button */}
